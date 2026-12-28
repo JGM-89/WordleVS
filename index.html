@@ -2,186 +2,150 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>WordleVS — Play Wordle Against a Friend</title>
   <meta name="description" content="Competitive two-player Wordle. Share an invite code and race to guess the word first." />
+  <meta name="theme-color" content="#1b4f9e" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231b4f9e'/%3E%3Cpath d='M16 0v32' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23ff8427'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@800&family=Sofia+Sans:wght@400;600;800&display=swap" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
 
   <!-- ── Landing ──────────────────────────────────────────────────────────── -->
-  <div id="screen-landing" class="screen active">
-    <header>
-      <h1>Wordle<span class="vs">VS</span></h1>
-      <p class="subtitle">Guess the word before your opponent does.</p>
+  <main id="screen-landing" class="screen active">
+    <header class="masthead">
+      <h1 class="wordmark">Wordle<span>VS</span></h1>
+      <p id="landing-tagline">You both get the same word. First to solve it wins.</p>
     </header>
 
-    <div class="landing-actions">
-      <button id="btn-create" class="btn btn-primary">Create Game</button>
+    <div class="table">
+      <section class="half half-start" aria-labelledby="start-heading">
+        <h2 id="start-heading">Start a game</h2>
 
-      <label class="toggle-row">
-        <span class="toggle-label">
-          Hard Mode
-          <span class="toggle-hint">Revealed hints must be used in future guesses</span>
-        </span>
-        <div class="toggle-switch">
-          <input type="checkbox" id="toggle-hard" />
-          <span class="toggle-track"></span>
+        <fieldset class="setting setting-format">
+          <legend>Format</legend>
+          <div class="segmented">
+            <label><input type="radio" name="format" value="1" checked /><span>Single</span></label>
+            <label><input type="radio" name="format" value="3" /><span>Best of 3</span></label>
+            <label><input type="radio" name="format" value="5" /><span>Best of 5</span></label>
+          </div>
+        </fieldset>
+
+        <div class="setting">
+          <label for="input-time">Time limit
+            <small id="time-hint">Minutes per game</small>
+          </label>
+          <div class="stepper">
+            <button type="button" id="time-dec" aria-label="One minute less">−</button>
+            <input id="input-time" type="number" inputmode="numeric" min="0" max="60" step="1" value="5" aria-describedby="time-hint" />
+            <button type="button" id="time-inc" aria-label="One minute more">+</button>
+          </div>
         </div>
-      </label>
 
-      <div class="toggle-row format-row">
-        <span class="toggle-label">
-          Format
-          <span class="toggle-hint">How many games to play</span>
-        </span>
-        <div class="format-picker" role="group" aria-label="Series format">
-          <button class="format-btn active" data-format="1">Single</button>
-          <button class="format-btn" data-format="3">Best of 3</button>
-          <button class="format-btn" data-format="5">Best of 5</button>
-        </div>
-      </div>
+        <label class="setting setting-toggle">
+          <span>Hard mode
+            <small>Hints you find must be used in later guesses</small>
+          </span>
+          <input type="checkbox" id="toggle-hard" role="switch" />
+        </label>
 
-      <div class="toggle-row time-limit-row">
-        <span class="toggle-label">
-          Time Limit
-          <span class="toggle-hint">Minutes per game (0 = no limit)</span>
-        </span>
-        <div class="time-limit-input-wrap">
-          <button class="time-btn" id="time-dec" aria-label="Decrease">−</button>
-          <input
-            id="input-time"
-            type="number"
-            min="0"
-            max="60"
-            step="1"
-            value="5"
-            aria-label="Time limit in minutes"
-          />
-          <button class="time-btn" id="time-inc" aria-label="Increase">+</button>
-        </div>
-      </div>
+        <button id="btn-create" class="btn btn-primary">Create game</button>
+      </section>
 
-      <div class="divider"><span>or join a game</span></div>
-
-      <div class="join-form">
-        <input
-          id="input-code"
-          type="text"
-          maxlength="6"
-          placeholder="Enter invite code"
-          autocomplete="off"
-          autocorrect="off"
-          spellcheck="false"
-          inputmode="text"
-        />
-        <button id="btn-join" class="btn btn-secondary">Join</button>
-        <p id="join-error" class="error-msg" aria-live="polite"></p>
-      </div>
+      <section class="half half-join" aria-labelledby="join-heading">
+        <h2 id="join-heading">Join a game</h2>
+        <form id="join-form" novalidate>
+          <label for="input-code">Invite code</label>
+          <input id="input-code" type="text" maxlength="6" autocomplete="off" autocorrect="off"
+                 autocapitalize="characters" spellcheck="false" enterkeyhint="go" aria-describedby="join-error" />
+          <p id="join-error" class="error-msg" aria-live="polite"></p>
+          <button id="btn-join" type="submit" class="btn btn-line">Join game</button>
+        </form>
+      </section>
     </div>
-  </div>
+  </main>
 
   <!-- ── Lobby ─────────────────────────────────────────────────────────────── -->
-  <div id="screen-lobby" class="screen">
-    <header>
-      <h1>Wordle<span class="vs">VS</span></h1>
+  <main id="screen-lobby" class="screen">
+    <header class="masthead">
+      <p class="wordmark">Wordle<span>VS</span></p>
     </header>
 
-    <div id="lobby-host" class="lobby-panel hidden">
-      <p class="lobby-label">Share this code with your friend:</p>
-      <div id="code-display" class="code-display" aria-label="Invite code"></div>
-      <button id="btn-copy" class="btn btn-secondary">Copy Code</button>
-    </div>
+    <div class="lobby">
+      <div class="rally" aria-hidden="true"><i></i></div>
+      <h2 id="lobby-status-text" aria-live="polite">Waiting for your opponent</h2>
 
-    <div class="lobby-status">
-      <div class="spinner"></div>
-      <p id="lobby-status-text">Waiting for opponent…</p>
-    </div>
-  </div>
-
-  <!-- ── Game ──────────────────────────────────────────────────────────────── -->
-  <div id="screen-game" class="screen">
-    <header class="game-header">
-      <div class="game-header-top">
-        <h1 id="game-title">Wordle<span class="vs">VS</span></h1>
-        <div id="game-timer" class="game-timer">5:00</div>
-        <button id="btn-give-up" class="btn-give-up">Give Up</button>
+      <div id="lobby-host" class="lobby-host" hidden>
+        <p>Send them this code. The game starts as soon as they join.</p>
+        <div id="code-display" class="code-display" role="img" aria-label="Invite code"></div>
+        <div class="lobby-actions">
+          <button id="btn-share" class="btn btn-primary">Share invite link</button>
+          <button id="btn-copy" class="btn btn-line">Copy code</button>
+        </div>
+        <p id="lobby-settings" class="lobby-settings"></p>
       </div>
-      <div id="series-bar" class="series-bar hidden" aria-live="polite"></div>
-      <div id="game-status-bar"></div>
+
+      <button id="btn-cancel" class="btn-text">Cancel</button>
+    </div>
+  </main>
+
+  <!-- ── Game (play + results share this screen) ───────────────────────────── -->
+  <main id="screen-game" class="screen" data-phase="playing">
+    <header class="scorebar">
+      <p id="game-info" class="game-info"></p>
+      <div id="game-timer" class="game-timer" role="timer"></div>
+      <button id="btn-give-up" class="btn-text">Give up</button>
+      <div class="clock-line" aria-hidden="true"><i id="clock-fill"></i></div>
     </header>
 
-    <div class="boards">
-      <div class="board-wrapper">
-        <div class="board-label">You</div>
-        <div id="board-self" class="board" role="grid" aria-label="Your board"></div>
-      </div>
-      <div class="board-divider"></div>
-      <div class="board-wrapper">
-        <div id="opponent-label" class="board-label">Opponent</div>
-        <div id="board-opponent" class="board" role="grid" aria-label="Opponent's board"></div>
-      </div>
-    </div>
-
-    <div id="keyboard" class="keyboard" role="group" aria-label="On-screen keyboard">
-      <div class="keyboard-row">
-        <button class="key" data-key="q">Q</button>
-        <button class="key" data-key="w">W</button>
-        <button class="key" data-key="e">E</button>
-        <button class="key" data-key="r">R</button>
-        <button class="key" data-key="t">T</button>
-        <button class="key" data-key="y">Y</button>
-        <button class="key" data-key="u">U</button>
-        <button class="key" data-key="i">I</button>
-        <button class="key" data-key="o">O</button>
-        <button class="key" data-key="p">P</button>
-      </div>
-      <div class="keyboard-row">
-        <button class="key" data-key="a">A</button>
-        <button class="key" data-key="s">S</button>
-        <button class="key" data-key="d">D</button>
-        <button class="key" data-key="f">F</button>
-        <button class="key" data-key="g">G</button>
-        <button class="key" data-key="h">H</button>
-        <button class="key" data-key="j">J</button>
-        <button class="key" data-key="k">K</button>
-        <button class="key" data-key="l">L</button>
-      </div>
-      <div class="keyboard-row">
-        <button class="key key-wide" data-key="Enter">Enter</button>
-        <button class="key" data-key="z">Z</button>
-        <button class="key" data-key="x">X</button>
-        <button class="key" data-key="c">C</button>
-        <button class="key" data-key="v">V</button>
-        <button class="key" data-key="b">B</button>
-        <button class="key" data-key="n">N</button>
-        <button class="key" data-key="m">M</button>
-        <button class="key key-wide" data-key="Backspace">⌫</button>
+    <div class="arena">
+      <div class="boards">
+        <section class="side side-self" aria-label="Your board">
+          <h2>You <span id="pips-self" class="pips"></span></h2>
+          <div id="board-self" class="board"></div>
+        </section>
+        <div class="net" aria-hidden="true"></div>
+        <section class="side side-opp" aria-label="Opponent's board">
+          <h2>Them <span id="pips-opp" class="pips"></span></h2>
+          <div id="board-opponent" class="board"></div>
+        </section>
       </div>
     </div>
-  </div>
 
-  <!-- ── Results ────────────────────────────────────────────────────────────── -->
-  <div id="screen-results" class="screen">
-    <header>
-      <h1>Wordle<span class="vs">VS</span></h1>
-    </header>
+    <div class="dock">
+      <div id="keyboard" class="keyboard" role="group" aria-label="On-screen keyboard"></div>
 
-    <div class="results-panel">
-      <div id="result-headline" class="result-headline"></div>
-      <p class="result-word-label">The word was</p>
-      <div id="result-word" class="result-word"></div>
-      <div id="result-series" class="result-series hidden"></div>
-      <div id="result-stats" class="result-stats"></div>
-      <div class="results-actions">
-        <button id="btn-play-again" class="btn btn-primary">Play Again</button>
-        <button id="btn-home" class="btn btn-secondary">Home</button>
-      </div>
+      <p id="game-status-bar" class="waiting" aria-live="polite"></p>
+
+      <section id="results" class="results" aria-labelledby="result-headline">
+        <h2 id="result-headline" tabindex="-1"></h2>
+        <p id="result-detail"></p>
+        <div class="result-answer">
+          <span>The word was</span>
+          <div id="result-word" class="result-word" role="img"></div>
+        </div>
+        <div class="results-actions">
+          <button id="btn-play-again" class="btn btn-primary">Play again</button>
+          <button id="btn-home" class="btn btn-line">Leave</button>
+        </div>
+      </section>
     </div>
-  </div>
+  </main>
 
-  <!-- Toast container -->
-  <div id="toast-container" aria-live="assertive" aria-atomic="true"></div>
+  <dialog id="dialog-give-up" class="dialog" aria-labelledby="give-up-heading">
+    <h2 id="give-up-heading">Give up this game?</h2>
+    <p>Your opponent gets the win.</p>
+    <form method="dialog" class="dialog-actions">
+      <button value="stay" class="btn btn-primary" autofocus>Keep playing</button>
+      <button value="give-up" class="btn btn-line">Give up</button>
+    </form>
+  </dialog>
+
+  <div id="toast-container" aria-live="assertive"></div>
+  <div id="announcer" class="sr-only" aria-live="polite"></div>
 
   <script type="module" src="js/main.js"></script>
 </body>

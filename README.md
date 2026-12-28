@@ -95,11 +95,11 @@ The site goes live at `https://JGM-89.github.io/WordleVS/` within a couple of mi
 ## How to play
 
 1. Player 1 opens the site and clicks **Create Game** — a 6-character invite code appears.
-2. Player 1 shares the code with Player 2 (text, DM, etc.).
-3. Player 2 opens the site, enters the code, and clicks **Join**.
+2. Player 1 sends Player 2 the invite link or the code (text, DM, etc.).
+3. Player 2 opens the link, or enters the code on the site, and clicks **Join game**.
 4. Both players see the game board. The same secret 5-letter word is used for both.
 5. Type a 5-letter word and press **Enter** to guess. Each player's board updates in real time.
-6. You can see your opponent's colour feedback (green / yellow / grey) but not their letters.
+6. You can see your opponent's colour feedback (green / yellow / grey) but not their letters. Both boards are shown in full once the game ends.
 7. First to guess the word correctly wins. If neither player solves it in 6 guesses, it's a draw.
 
 ---
@@ -108,9 +108,9 @@ The site goes live at `https://JGM-89.github.io/WordleVS/` within a couple of mi
 
 ```
 WordleVS/
-├── index.html          Single-page shell (four screens)
+├── index.html          Single-page shell (landing, lobby, game)
 ├── css/
-│   └── style.css       Dark theme, tile animations, responsive layout
+│   └── style.css       Table-tennis theme, tile animations, responsive layout
 ├── js/
 │   ├── words.js        ANSWER_WORDS array + VALID_GUESSES Set
 │   ├── game.js         evaluateGuess, isValidGuess, selectSecretWord

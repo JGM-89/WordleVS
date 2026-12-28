@@ -1,15 +1,18 @@
-import { evaluateGuess, isValidGuess, selectSecretWord, buildKeyboardState } from './game.js';
+import { evaluateGuess, isValidGuess, selectSecretWord } from './game.js';
 import {
   createRoom, joinRoom, activateRoom,
   submitGuess as fbSubmitGuess,
   setPlayerDone, subscribeToRoom, unsubscribeRoom,
-  expireGame, giveUp, createRematch, getRematch,
+  expireGame, giveUp, createRematch, getRematch, closeRoom,
 } from './firebase.js';
 import {
-  showScreen, initBoard, setTileLetter, revealRow, bounceRow, shakeRow,
-  setKeyColor, resetKeyboard, showLobbyHost, setLobbyStatus,
-  setGameStatus, setOpponentLabel, renderResults, updateSeriesBar, showToast,
-  setJoinError, clearJoinError,
+  showScreen, setGamePhase, initBoard, setTileLetter, revealRow, bounceRow, shakeRow, showLetters,
+  buildKeyboard, setKeyColor, resetKeyboard,
+  showInvite, clearInvite, setTimeHint,
+  showLobbyHost, hideLobbyHost, setLobbyStatus,
+  setGameStatus, setTimer, setGameInfo, setSeriesPips,
+  renderResults, setPlayAgain, showToast, announceGuess,
+  setJoinError, clearJoinError, REVEAL_MS,
 } from './ui.js';
 
 // ── Player identity (persisted across refreshes) ───────────────────────────────
@@ -23,6 +26,8 @@ if (!playerId) {
 const DEFAULT_TIME_MS = 5 * 60 * 1000;
 
 const state = {
+  // 'home' | 'lobby' | 'playing' | 'ending' (round decided, boards still showing) | 'results'
+  phase:           'home',
   roomId:          null,
   shortCode:       null,
   role:            null,   // 'host' | 'guest'
@@ -38,7 +43,6 @@ const state = {
   currentTiles:    [],     // letters typed in the current row
   inputLocked:     false,  // true while animation plays or game is over
   done:            false,
-  opponentDone:    false,
   lastOpponentRow: -1,     // last opponent row we've rendered
   timerInterval:   null,
   startedAt:       null,
@@ -51,71 +55,93 @@ const boardOpponent = document.getElementById('board-opponent');
 
 // ── Landing screen ─────────────────────────────────────────────────────────────
 
-document.getElementById('btn-create').addEventListener('click', handleCreate);
+const inputTime = document.getElementById('input-time');
+const inputCode = document.getElementById('input-code');
 
-// ── Time limit +/− buttons ─────────────────────────────────────────────────────
-document.getElementById('time-dec').addEventListener('click', () => {
-  const input = document.getElementById('input-time');
-  input.value = Math.max(0, (parseInt(input.value) || 0) - 1);
-});
-document.getElementById('time-inc').addEventListener('click', () => {
-  const input = document.getElementById('input-time');
-  input.value = Math.min(60, (parseInt(input.value) || 0) + 1);
-});
-// ── Format picker ──────────────────────────────────────────────────────────────
-document.querySelectorAll('.format-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.format-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-  });
-});
-
-function getSeriesFormat() {
-  const active = document.querySelector('.format-btn.active');
-  return active ? parseInt(active.dataset.format, 10) : 1;
+function getMinutes() {
+  return Math.min(60, Math.max(0, parseInt(inputTime.value, 10) || 0));
 }
 
-document.getElementById('btn-join').addEventListener('click', handleJoin);
-document.getElementById('input-code').addEventListener('keydown', e => {
-  if (e.key === 'Enter') handleJoin();
+function setMinutes(minutes) {
+  inputTime.value = Math.min(60, Math.max(0, minutes));
+  setTimeHint(getMinutes());
+}
+
+document.getElementById('btn-create').addEventListener('click', handleCreate);
+document.getElementById('time-dec').addEventListener('click', () => setMinutes(getMinutes() - 1));
+document.getElementById('time-inc').addEventListener('click', () => setMinutes(getMinutes() + 1));
+inputTime.addEventListener('input', () => setTimeHint(getMinutes()));
+inputTime.addEventListener('change', () => setMinutes(getMinutes()));
+
+document.getElementById('join-form').addEventListener('submit', e => {
+  e.preventDefault();
+  handleJoin();
 });
-document.getElementById('input-code').addEventListener('input', e => {
-  e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+inputCode.addEventListener('input', () => {
+  inputCode.value = inputCode.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
   clearJoinError();
 });
 
+// Arriving from an invite link: fill the code in, but wait for a tap to join —
+// joining starts the clock.
+const invitedTo = new URLSearchParams(location.search).get('join')?.toUpperCase();
+if (invitedTo && /^[A-Z0-9]{6}$/.test(invitedTo)) {
+  showInvite(invitedTo);
+  history.replaceState(null, '', location.pathname);
+}
+
 // ── Lobby screen ───────────────────────────────────────────────────────────────
 
-document.getElementById('btn-copy').addEventListener('click', () => {
-  navigator.clipboard?.writeText(state.shortCode).then(() => {
-    showToast('Code copied!', 1200);
-  }).catch(() => {
-    showToast(state.shortCode, 3000);
-  });
+async function copy(text, message) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(message);
+  } catch {
+    showToast(text, 5000); // clipboard blocked — show it so it can be copied by hand
+  }
+}
+
+document.getElementById('btn-copy').addEventListener('click', () => copy(state.shortCode, 'Code copied'));
+
+document.getElementById('btn-share').addEventListener('click', async () => {
+  const url = `${location.origin}${location.pathname}?join=${state.shortCode}`;
+  const touch = matchMedia('(pointer: coarse)').matches;
+  if (!touch || !navigator.share) return copy(url, 'Invite link copied');
+  try {
+    await navigator.share({ title: 'WordleVS', text: 'Play me at WordleVS', url });
+  } catch (err) {
+    if (err.name !== 'AbortError') copy(url, 'Invite link copied');
+  }
+});
+
+document.getElementById('btn-cancel').addEventListener('click', () => {
+  if (state.role === 'host' && state.roomId) closeRoom(state.roomId).catch(console.error);
+  goHome();
 });
 
 // ── Give up ────────────────────────────────────────────────────────────────────
 
-document.getElementById('btn-give-up').addEventListener('click', async () => {
-  if (state.done || !state.roomId) return;
-  const btn = document.getElementById('btn-give-up');
-  btn.disabled = true;
-  const opponentId = getOpponentIdFromState();
-  await giveUp(state.roomId, playerId, opponentId).catch(console.error);
+const giveUpDialog = document.getElementById('dialog-give-up');
+
+document.getElementById('btn-give-up').addEventListener('click', () => {
+  if (state.phase !== 'playing') return;
+  giveUpDialog.showModal();
 });
 
-// ── Results screen ─────────────────────────────────────────────────────────────
-
-document.getElementById('btn-home').addEventListener('click', () => {
-  unsubscribeRoom();
-  resetState();
-  showScreen('landing');
+giveUpDialog.addEventListener('submit', e => {
+  if (e.submitter?.value !== 'give-up' || state.phase !== 'playing') return;
+  giveUp(state.roomId, playerId, getOpponentIdFromState()).catch(err => {
+    console.error(err);
+    showToast('Could not reach the game. Try again.');
+  });
 });
+
+// ── Results ────────────────────────────────────────────────────────────────────
+
+document.getElementById('btn-home').addEventListener('click', goHome);
 
 document.getElementById('btn-play-again').addEventListener('click', async () => {
-  const btn = document.getElementById('btn-play-again');
-  btn.disabled = true;
-  btn.textContent = 'Starting…';
+  setPlayAgain('Starting…', true);
 
   const oldRoomId = state.roomId;
   const oldRoom   = state.lastRoom;
@@ -139,7 +165,7 @@ document.getElementById('btn-play-again').addEventListener('click', async () => 
 
     if (existingRematchId) {
       // Other player was first — just join their room (it already has the right series data)
-      await joinRematch(existingRematchId, oldRoom);
+      joinRematch(existingRematchId, oldRoom);
     } else {
       // We're first — create the rematch room for both players
       const secret = selectSecretWord();
@@ -154,67 +180,76 @@ document.getElementById('btn-play-again').addEventListener('click', async () => 
         nextRound,
         nextScores,
       );
-      await joinRematch(roomId, oldRoom);
+      joinRematch(roomId, oldRoom);
     }
   } catch (err) {
     console.error(err);
-    showToast('Could not start rematch. Try again.');
-    btn.disabled = false;
-    btn.textContent = state.seriesIsOver || state.seriesFormat <= 1 ? 'Play Again' : 'Next Game';
+    showToast('Could not start the next game. Try again.');
+    setPlayAgain(state.seriesIsOver ? 'Play again' : 'Next game');
   }
 });
 
 // ── Keyboard input ─────────────────────────────────────────────────────────────
 
 document.addEventListener('keydown', e => {
-  if (document.getElementById('screen-game').classList.contains('active')) {
-    if (!e.ctrlKey && !e.metaKey && !e.altKey) handleKey(e.key);
-  }
+  if (state.phase !== 'playing' || giveUpDialog.open) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  // Enter on a focused button (Give up) should press that button, not submit
+  if (e.key === 'Enter' && e.target.closest?.('button')) return;
+  handleKey(e.key);
 });
 
-document.getElementById('keyboard').addEventListener('click', e => {
-  const key = e.target.closest('.key');
-  if (key) handleKey(key.dataset.key);
-});
+buildKeyboard(handleKey);
 
 // ── Flow: Create Game ──────────────────────────────────────────────────────────
 
-function getTimeLimitMs() {
-  const mins = parseFloat(document.getElementById('input-time').value) || 0;
-  return mins > 0 ? Math.round(mins * 60 * 1000) : 0; // 0 = no limit
+function describeSettings(seriesFormat, minutes, hardMode) {
+  return [
+    seriesFormat > 1 ? `Best of ${seriesFormat}` : 'Single game',
+    minutes > 0 ? `${minutes} min` : 'no time limit',
+    hardMode && 'hard mode',
+  ].filter(Boolean).join(', ');
 }
 
 async function handleCreate() {
   const secret       = selectSecretWord();
   const hardMode     = document.getElementById('toggle-hard').checked;
-  const timeLimitMs  = getTimeLimitMs();
-  const seriesFormat = getSeriesFormat();
+  const minutes      = getMinutes();
+  const seriesFormat = Number(document.querySelector('input[name="format"]:checked').value);
+  const settings     = describeSettings(seriesFormat, minutes, hardMode);
+
+  state.phase = 'lobby';
+  state.role  = 'host';
+  setLobbyStatus('Waiting for your opponent');
+  showLobbyHost(null, settings);
   showScreen('lobby');
-  setLobbyStatus('Waiting for opponent…');
 
   try {
-    const { roomId, shortCode } = await createRoom(playerId, secret, hardMode, timeLimitMs, seriesFormat);
-    state.roomId      = roomId;
-    state.shortCode   = shortCode;
-    state.role        = 'host';
-    state.secretWord  = secret;
+    const { roomId, shortCode } = await createRoom(playerId, secret, hardMode, minutes * 60 * 1000, seriesFormat);
+    if (state.phase !== 'lobby') { // cancelled while the room was being created
+      closeRoom(roomId).catch(console.error);
+      return;
+    }
+    state.roomId       = roomId;
+    state.shortCode    = shortCode;
+    state.secretWord   = secret;
     state.seriesFormat = seriesFormat;
 
-    showLobbyHost(shortCode);
+    showLobbyHost(shortCode, settings);
     subscribeToRoom(roomId, onRoomUpdate);
   } catch (err) {
     console.error(err);
-    showToast('Could not create game. Check your Firebase config.');
-    showScreen('landing');
+    showToast('Could not create a game. Check your connection and try again.', 3000);
+    goHome();
   }
 }
 
 // ── Flow: Join Game ────────────────────────────────────────────────────────────
 
 async function handleJoin() {
-  const code = document.getElementById('input-code').value.trim().toUpperCase();
+  const code = inputCode.value.trim().toUpperCase();
   if (code.length < 6) {
-    setJoinError('Enter the full 6-character code.');
+    setJoinError('The code is 6 characters long.');
     return;
   }
 
@@ -225,7 +260,7 @@ async function handleJoin() {
     const result = await joinRoom(code, playerId);
 
     if (!result) {
-      setJoinError('Code not found. Check and try again.');
+      setJoinError('No game with that code. Check it and try again.');
       btn.disabled = false;
       return;
     }
@@ -243,7 +278,7 @@ async function handleJoin() {
     }
 
     if (result.error === 'self') {
-      setJoinError("That's your own game code!");
+      setJoinError("That's your own code. Send it to a friend.");
       btn.disabled = false;
       return;
     }
@@ -252,8 +287,11 @@ async function handleJoin() {
     state.shortCode = code;
     state.role      = 'guest';
 
+    state.phase     = 'lobby';
+
+    hideLobbyHost();
+    setLobbyStatus("You're in. Starting the game");
     showScreen('lobby');
-    setLobbyStatus('Connected! Waiting for host…');
     subscribeToRoom(result.roomId, onRoomUpdate);
   } catch (err) {
     console.error(err);
@@ -269,9 +307,9 @@ function onRoomUpdate(snapshot) {
   const room = snapshot.val();
   state.lastRoom = room;
 
-  // Auto-join rematch if the other player created one while we're on the results screen
-  if (room.rematch && document.getElementById('screen-results').classList.contains('active')) {
-    joinRematch(room.rematch, room).catch(console.error);
+  // Auto-join the rematch if the other player started one while we're on the results
+  if (room.rematch && state.phase === 'results') {
+    joinRematch(room.rematch, room);
     return;
   }
 
@@ -284,17 +322,22 @@ function onRoomUpdate(snapshot) {
   if (room.status === 'active') {
     state.secretWord = room.secretWord;
 
-    if (!document.getElementById('screen-game').classList.contains('active')) {
+    if (state.phase === 'lobby') {
       startGame(room);
-    } else {
+    } else if (state.phase === 'playing') {
       syncOpponentBoard(room);
-      checkGameOver(room);
+      updateWaitingMessage(room);
     }
   }
 
   if (room.status === 'finished') {
-    syncOpponentBoard(room);
-    showResults(room);
+    if (room.cancelled) {
+      showToast('The host cancelled this game.', 3000);
+      goHome();
+      return;
+    }
+    if (state.phase === 'lobby') startGame(room); // rejoined just as it ended
+    if (state.phase === 'playing') endRound(room);
   }
 }
 
@@ -302,9 +345,10 @@ function onRoomUpdate(snapshot) {
 
 function startGame(room) {
   resetKeyboard();
-  initBoard(boardSelf, false);
-  initBoard(boardOpponent, true);
+  initBoard(boardSelf);
+  initBoard(boardOpponent);
 
+  state.phase        = 'playing';
   state.hardMode     = room.hardMode ?? false;
   state.timeLimitMs  = room.timeLimitMs ?? DEFAULT_TIME_MS;
   state.seriesFormat = room.seriesFormat ?? 1;
@@ -323,32 +367,34 @@ function startGame(room) {
     const g = myGuesses[r];
     if (g) {
       state.guessHistory.push(g);
-      revealRow(boardSelf, r, g.result, g.word.split(''), false, null);
+      revealRow(boardSelf, r, g.result, g.word);
       g.result.forEach((status, col) => setKeyColor(g.word[col], status));
     }
   }
 
+  setGameInfo(state);
+  showScore();
+  setGamePhase(state.done ? 'waiting' : 'playing');
   showScreen('game');
-  const badge = state.hardMode ? ' <span class="hard-mode-badge">Hard</span>' : '';
-  document.getElementById('game-title').innerHTML = `Wordle<span class="vs">VS</span>${badge}`;
-  document.getElementById('btn-give-up').disabled = false;
-  setGameStatus('');
   syncOpponentBoard(room);
+  updateWaitingMessage(room);
   startTimer(room.startedAt, state.timeLimitMs);
+  if (state.seriesRound > 1) showToast(`Game ${state.seriesRound}`);
+}
 
-  // Series bar
-  updateSeriesBar({
+function showScore() {
+  setSeriesPips({
     seriesFormat: state.seriesFormat,
-    seriesRound:  state.seriesRound,
-    seriesScores: state.seriesScores,
-    selfId:       playerId,
-    opponentId:   getOpponentId(room),
+    myScore:      state.seriesScores[playerId] ?? 0,
+    oppScore:     state.seriesScores[getOpponentIdFromState()] ?? 0,
   });
+}
 
-  if (state.done) {
-    state.inputLocked = true;
-    setGameStatus('Waiting for opponent to finish…');
-  }
+// Shown in place of the keyboard once we're out of guesses
+function updateWaitingMessage(room) {
+  if (!state.done) return;
+  const left = 6 - (room.players?.[getOpponentId(room)]?.currentRow ?? 0);
+  setGameStatus(`You're out of guesses. They have ${left} left.`);
 }
 
 // ── Timer ──────────────────────────────────────────────────────────────────────
@@ -357,35 +403,22 @@ function startTimer(startedAt, timeLimitMs) {
   stopTimer();
   state.startedAt = startedAt;
 
-  const el = document.getElementById('game-timer');
-
-  // No time limit — hide the timer display
   if (!timeLimitMs) {
-    if (el) el.textContent = '∞';
+    setTimer(0, 0);
     return;
   }
 
   function tick() {
-    const remaining = Math.max(0, timeLimitMs - (Date.now() - state.startedAt));
-    const totalSecs = Math.ceil(remaining / 1000);
-    const mins = Math.floor(totalSecs / 60);
-    const secs = totalSecs % 60;
-
-    if (el) {
-      el.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
-      el.classList.remove('warn', 'urgent');
-      if (totalSecs <= 30) el.classList.add('urgent');
-      else if (totalSecs <= 60) el.classList.add('warn');
-    }
-
+    const remaining = Math.min(timeLimitMs, Math.max(0, timeLimitMs - (Date.now() - state.startedAt)));
+    setTimer(remaining, timeLimitMs);
     if (remaining === 0) {
       stopTimer();
       onTimerExpired();
     }
   }
 
-  tick();
   state.timerInterval = setInterval(tick, 500);
+  tick();
 }
 
 function stopTimer() {
@@ -439,7 +472,8 @@ function syncOpponentBoard(room) {
   for (let r = state.lastOpponentRow + 1; r < oppRow; r++) {
     const g = oppGuesses[r];
     if (g) {
-      revealRow(boardOpponent, r, g.result, null, true, null);
+      revealRow(boardOpponent, r, g.result, null);
+      announceGuess('Opponent', r, g.result);
       state.lastOpponentRow = r;
     }
   }
@@ -452,7 +486,7 @@ function getOpponentId(room) {
 // ── Input handling ─────────────────────────────────────────────────────────────
 
 function handleKey(key) {
-  if (state.inputLocked || state.done) return;
+  if (state.phase !== 'playing' || state.inputLocked || state.done) return;
 
   if (key === 'Backspace' || key === 'Delete') {
     if (state.currentTiles.length > 0) {
@@ -519,46 +553,61 @@ async function submitCurrentGuess() {
 
   const result = evaluateGuess(word, state.secretWord);
   const row    = state.currentRow;
+  const roomId = state.roomId;
 
   // Lock input during animation
   state.inputLocked = true;
 
-  revealRow(boardSelf, row, result, state.currentTiles, false, async () => {
-    // Update keyboard colors
-    result.forEach((status, i) => setKeyColor(word[i], status));
+  revealRow(boardSelf, row, result, word, async () => {
+    if (state.roomId !== roomId || state.phase !== 'playing') return; // round ended mid-flip
 
-    const won = result.every(s => s === 'correct');
+    result.forEach((status, i) => setKeyColor(word[i], status));
+    announceGuess('You', row, result, word);
+
+    const won  = result.every(s => s === 'correct');
+    const last = row === 5;
 
     state.guessHistory.push({ word, result });
-
-    // Write guess to Firebase
-    await fbSubmitGuess(state.roomId, playerId, row, word, result);
+    state.currentRow++;
+    state.currentTiles = [];
+    state.done         = won || last;
+    state.inputLocked  = state.done;
 
     if (won) {
       bounceRow(boardSelf, row);
-      showToast('Brilliant!', 2000);
-      state.done = true;
-      await setPlayerDone(state.roomId, playerId, true);
-    } else if (row === 5) {
-      state.done = true;
-      await setPlayerDone(state.roomId, playerId, false);
-      setGameStatus('Waiting for opponent to finish…');
+    } else if (last) {
+      setGamePhase('waiting');
+      updateWaitingMessage(state.lastRoom);
     }
 
-    state.currentRow++;
-    state.currentTiles = [];
-    state.inputLocked  = false;
-
-    if (state.done) state.inputLocked = true;
+    try {
+      await fbSubmitGuess(roomId, playerId, row, word, result);
+      if (state.done && state.roomId === roomId) await setPlayerDone(roomId, playerId, won);
+    } catch (err) {
+      console.error(err);
+      showToast('Connection problem. Your guess may not have been sent.', 3000);
+    }
   });
 }
 
-// ── Game-over check ────────────────────────────────────────────────────────────
+// ── End of a round ─────────────────────────────────────────────────────────────
 
-function checkGameOver(room) {
-  if (room.status === 'finished') {
-    showResults(room);
-  }
+function hasSolved(playerData) {
+  return Object.values(playerData?.guesses ?? {}).some(g => g.result.every(s => s === 'correct'));
+}
+
+// Leave the boards up long enough to see the winning row before showing the result.
+function endRound(room) {
+  state.phase = 'ending';
+  stopTimer();
+  if (giveUpDialog.open) giveUpDialog.close();
+  syncOpponentBoard(room);
+
+  const roomId = state.roomId;
+  const solved = room.winner && hasSolved(room.players?.[room.winner]);
+  setTimeout(() => {
+    if (state.phase === 'ending' && state.roomId === roomId) showResults(state.lastRoom);
+  }, solved ? REVEAL_MS + 700 : 400);
 }
 
 function showResults(room) {
@@ -566,32 +615,12 @@ function showResults(room) {
   const myData     = room.players?.[playerId];
   const oppData    = room.players?.[opponentId];
 
-  let outcome;
-  if (!room.winner) {
-    outcome = 'draw';
-  } else if (room.winner === playerId) {
-    outcome = 'win';
-  } else {
-    outcome = 'lose';
-  }
+  const outcome = !room.winner ? 'draw' : room.winner === playerId ? 'win' : 'lose';
 
-  const selfGuesses = myData?.done
-    ? (Object.values(myData.guesses || {}).some(g => g.result.every(s => s === 'correct'))
-        ? Object.keys(myData.guesses).length
-        : null)
-    : null;
-
-  const oppGuesses = oppData?.done
-    ? (Object.values(oppData.guesses || {}).some(g => g.result.every(s => s === 'correct'))
-        ? Object.keys(oppData.guesses).length
-        : null)
-    : null;
-
-  // Compute updated series scores (add this round's result)
+  // Series scores including this round's result
   const seriesFormat = room.seriesFormat ?? 1;
   const seriesRound  = room.seriesRound  ?? 1;
-  const oldScores    = room.seriesScores ?? {};
-  const newScores    = { ...oldScores };
+  const newScores    = { ...(room.seriesScores ?? {}) };
   if (room.winner) newScores[room.winner] = (newScores[room.winner] ?? 0) + 1;
 
   const winsNeeded  = Math.ceil(seriesFormat / 2);
@@ -604,47 +633,43 @@ function showResults(room) {
   state.seriesScores  = newScores;
   state.seriesIsOver  = seriesIsOver;
 
+  state.phase = 'results';
+  showScore();
+  showLetters(boardOpponent, oppData?.guesses);
   renderResults({
     outcome,
     secretWord:      room.secretWord,
-    selfGuesses,
-    opponentGuesses: oppGuesses,
+    selfGuesses:     Object.keys(myData?.guesses ?? {}).length,
+    opponentGuesses: Object.keys(oppData?.guesses ?? {}).length,
     timerExpired:    room.timerExpired ?? false,
     gaveUp:          room.gaveUp ?? null,
     selfId:          playerId,
-    opponentId,
     seriesFormat,
-    seriesRound,
-    seriesScores:    newScores,
+    myScore:         newScores[playerId] ?? 0,
+    oppScore:        newScores[opponentId] ?? 0,
+    seriesIsOver,
   });
-
-  // Update Play Again button label
-  const playAgainBtn = document.getElementById('btn-play-again');
-  playAgainBtn.textContent = (!seriesIsOver && seriesFormat > 1) ? 'Next Game' : 'Play Again';
-  playAgainBtn.disabled = false;
-
-  stopTimer();
-  showScreen('results');
-  // Keep Firebase subscription alive so we can detect a rematch request
+  // Keep the Firebase subscription alive so we can detect a rematch request
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-async function joinRematch(newRoomId, oldRoom) {
+function joinRematch(newRoomId, oldRoom) {
   unsubscribeRoom();
+  stopTimer();
 
   // Preserve role from the old room
   const newRole = oldRoom.hostId === playerId ? 'host' : 'guest';
 
   // Reset gameplay state; series data will be repopulated from new room via startGame
   Object.assign(state, {
-    roomId: newRoomId, shortCode: null, role: newRole,
+    phase: 'lobby', roomId: newRoomId, shortCode: null, role: newRole,
     secretWord: null, hardMode: oldRoom.hardMode ?? false,
     timeLimitMs: oldRoom.timeLimitMs ?? DEFAULT_TIME_MS,
     seriesFormat: 1, seriesRound: 1, seriesScores: {}, seriesIsOver: true,
     guessHistory: [],
     currentRow: 0, currentTiles: [], inputLocked: false,
-    done: false, opponentDone: false, lastOpponentRow: -1,
+    done: false, lastOpponentRow: -1,
     timerInterval: null, startedAt: null, lastRoom: null,
   });
 
@@ -652,18 +677,26 @@ async function joinRematch(newRoomId, oldRoom) {
   // onRoomUpdate will fire with status:'active' and call startGame automatically
 }
 
+function goHome() {
+  unsubscribeRoom();
+  resetState();
+  clearInvite();
+  showScreen('landing');
+}
+
 function resetState() {
   stopTimer();
   Object.assign(state, {
+    phase: 'home',
     roomId: null, shortCode: null, role: null, secretWord: null,
     hardMode: false, timeLimitMs: DEFAULT_TIME_MS,
     seriesFormat: 1, seriesRound: 1, seriesScores: {}, seriesIsOver: true,
     guessHistory: [],
     currentRow: 0, currentTiles: [], inputLocked: false,
-    done: false, opponentDone: false, lastOpponentRow: -1,
+    done: false, lastOpponentRow: -1,
     timerInterval: null, startedAt: null, lastRoom: null,
   });
-  document.getElementById('input-code').value = '';
+  inputCode.value = '';
   document.getElementById('btn-join').disabled = false;
   clearJoinError();
 }

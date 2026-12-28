@@ -203,3 +203,8 @@ export function unsubscribeRoom() {
     _roomListener = null;
   }
 }
+
+// Host backs out before anyone joins — anyone using the code is told it has ended.
+export async function closeRoom(roomId) {
+  await update(ref(db, `rooms/${roomId}`), { status: 'finished', cancelled: true });
+}
