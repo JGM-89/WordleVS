@@ -1,6 +1,6 @@
 # WordleVS
 
-Competitive two-player Wordle. Share an invite code and race to guess the same secret word first. Runs entirely in the browser — no server required.
+Competitive Wordle for two to six players. Share an invite code and race to guess the same secret word first. Runs entirely in the browser — no server required.
 
 **Live site:** https://JGM-89.github.io/WordleVS/
 
@@ -94,13 +94,16 @@ The site goes live at `https://JGM-89.github.io/WordleVS/` within a couple of mi
 
 ## How to play
 
-1. Player 1 opens the site and clicks **Create Game** — a 6-character invite code appears.
-2. Player 1 sends Player 2 the invite link or the code (text, DM, etc.).
-3. Player 2 opens the link, or enters the code on the site, and clicks **Join game**.
-4. Both players see the game board. The same secret 5-letter word is used for both.
-5. Type a 5-letter word and press **Enter** to guess. Each player's board updates in real time.
-6. You can see your opponent's colour feedback (green / yellow / grey) but not their letters. Both boards are shown in full once the game ends.
-7. First to guess the word correctly wins. If neither player solves it in 6 guesses, it's a draw.
+1. Enter a name, choose the number of rounds, the time limit and hard mode, then press **Create game**. A 6-character invite code appears.
+2. Send the link or the code to up to five friends. They enter a name and press **Join game**.
+3. The host presses **Start** when everyone is in. Nobody can join after that.
+4. Everyone guesses the same secret 5-letter word. You see the others' colours as they guess, but not their letters.
+
+**Two players:** the first to solve the word wins. If nobody does, it's a draw. Three or five rounds means best of 3 or best of 5.
+
+**Three to six players:** once someone solves the word, the others have 60 seconds left. First place earns as many points as there are players, second earns one fewer, and so on. Not solving it earns nothing. After the last round, the most points wins. Tap a name in the standings to see that player's guesses.
+
+If someone leaves, the round carries on without them. If the host leaves, another player takes over. Refreshing the page puts you back in your game.
 
 ---
 
@@ -113,7 +116,8 @@ WordleVS/
 │   └── style.css       Table-tennis theme, tile animations, responsive layout
 ├── js/
 │   ├── words.js        ANSWER_WORDS array + VALID_GUESSES Set
-│   ├── game.js         evaluateGuess, isValidGuess, selectSecretWord
+│   ├── game.js         Rules: guesses, finishing order, clock, scoring (no DOM, no Firebase)
+│   ├── results.js      Wording for the end of a round or match
 │   ├── firebase.js     Firebase init + all DB helpers
 │   ├── ui.js           DOM manipulation (no game logic, no Firebase)
 │   └── main.js         App entry point — state, events, game loop

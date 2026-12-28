@@ -4,6 +4,13 @@ const ROWS = 6;
 const COLS = 5;
 
 const $ = id => document.getElementById(id);
+// Player names come from other people: only ever set them as text, never as HTML.
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 // ── Screen management ──────────────────────────────────────────────────────────
@@ -17,6 +24,7 @@ export function showScreen(name) {
 // The game screen has three looks: 'playing', 'waiting' (out of guesses), 'over'.
 export function setGamePhase(phase) {
   $('screen-game').dataset.phase = phase;
+  $('btn-give-up').textContent = phase === 'waiting' ? 'Leave' : 'Give up';
 }
 
 // ── Board initialisation ───────────────────────────────────────────────────────
@@ -103,6 +111,44 @@ export function shakeRow(boardEl, row) {
   getRow(boardEl, row).forEach(tile => restartAnimation(tile, 'shake'));
 }
 
+// ── Rivals ─────────────────────────────────────────────────────────────────────
+
+const rivalEls = new Map(); // player id → { board, tag }
+
+// mode 'duel' → one full rival board; 'group' → up to five small ones.
+export function setupRivals(mode, rivals) {
+  $('screen-game').dataset.mode = mode;
+  const box = $('rivals');
+  box.replaceChildren();
+  rivalEls.clear();
+
+  const boards = document.querySelector('.boards');
+  boards.style.setProperty('--count', rivals.length);
+  boards.style.setProperty('--rows', rivals.length > 3 ? 2 : 1);
+  boards.style.setProperty('--cols', Math.min(3, rivals.length));
+
+  for (const { id, name } of rivals) {
+    const section = el('section', 'rival');
+    section.setAttribute('aria-label', `${name}'s board`);
+    const heading = el('h2');
+    const tag     = el('span', mode === 'duel' ? 'pips' : 'tag');
+    heading.append(el('span', 'name', name), tag);
+    const board = el('div', 'board');
+    initBoard(board);
+    section.append(heading, board);
+    box.append(section);
+    rivalEls.set(id, { board, tag });
+  }
+}
+
+export const rivalBoard = id => rivalEls.get(id).board;
+
+export function setRivalTag(id, text, quiet = false) {
+  const { tag } = rivalEls.get(id);
+  tag.textContent = text;
+  tag.classList.toggle('quiet', quiet);
+}
+
 // ── Keyboard ───────────────────────────────────────────────────────────────────
 
 const KEY_ROWS = [[...'qwertyuiop'], [...'asdfghjkl'], ['Enter', ...'zxcvbnm', 'Backspace']];
@@ -167,44 +213,55 @@ export function resetKeyboard() {
 
 // ── Landing ────────────────────────────────────────────────────────────────────
 
-export function showInvite(code) {
-  $('screen-landing').classList.add('invited');
-  $('landing-tagline').textContent = "You've been invited to a game. First to solve the word wins.";
-  $('join-heading').textContent = 'Join the game';
-  $('start-heading').textContent = 'Or start your own';
-  $('input-code').value = code;
-}
-
-export function clearInvite() {
-  $('screen-landing').classList.remove('invited');
-  $('landing-tagline').textContent = 'You both get the same word. First to solve it wins.';
-  $('join-heading').textContent = 'Join a game';
-  $('start-heading').textContent = 'Start a game';
+export function setInvite(code) {
+  $('screen-landing').classList.toggle('invited', Boolean(code));
+  $('landing-tagline').textContent = code
+    ? "You've been invited to a game. Add your name and join."
+    : 'Race up to five friends to the same word.';
+  $('join-heading').textContent  = code ? 'Join the game' : 'Join a game';
+  $('start-heading').textContent = code ? 'Or start your own' : 'Start a game';
+  $('input-code').value = code ?? '';
 }
 
 export function setTimeHint(minutes) {
-  $('time-hint').textContent = minutes > 0 ? 'Minutes per game' : 'No limit';
+  $('time-hint').textContent = minutes > 0 ? 'Minutes per round' : 'No limit';
 }
 
-// ── Lobby UI ───────────────────────────────────────────────────────────────────
+export function setNameError(msg) {
+  $('name-error').textContent = msg;
+}
 
-// shortCode null → room still being created. Omit the call for guests.
-export function showLobbyHost(shortCode, settings) {
-  $('lobby-host').hidden = false;
-  const display = $('code-display');
-  display.classList.toggle('pending', !shortCode);
-  display.innerHTML = [...(shortCode ?? '      ')].map(ch => `<span>${ch}</span>`).join('');
-  display.setAttribute('aria-label', shortCode ? `Invite code ${[...shortCode].join(' ')}` : 'Creating invite code');
-  $('btn-share').disabled = $('btn-copy').disabled = !shortCode;
+export function setJoinError(msg) {
+  $('join-error').textContent = msg;
+}
+
+// ── Lobby ──────────────────────────────────────────────────────────────────────
+
+export function showLobbyLoading(text) {
+  $('lobby-heading').textContent = text;
+  $('lobby-room').hidden = true;
+}
+
+// players: [{ name, note, away }]
+export function renderLobby({ heading, players, seats, code, settings, startLabel }) {
+  if ($('lobby-heading').textContent !== heading) $('lobby-heading').textContent = heading;
+  $('lobby-room').hidden = false;
+
+  $('lobby-players').replaceChildren(...Array.from({ length: seats }, (_, i) => {
+    const player = players[i];
+    const li = el('li', player ? `in${player.away ? ' away' : ''}` : '');
+    if (player) li.append(el('span', '', player.name), el('em', '', player.away ? 'away' : player.note));
+    else li.setAttribute('aria-hidden', 'true');
+    return li;
+  }));
+
+  $('code-display').replaceChildren(...[...code].map(ch => el('span', '', ch)));
+  $('code-display').setAttribute('aria-label', `Invite code ${[...code].join(' ')}`);
   $('lobby-settings').textContent = settings;
-}
 
-export function hideLobbyHost() {
-  $('lobby-host').hidden = true;
-}
-
-export function setLobbyStatus(text) {
-  $('lobby-status-text').textContent = text;
+  $('btn-start').hidden = !startLabel;
+  $('btn-start').textContent = startLabel ?? '';
+  $('btn-share').classList.toggle('lead', !startLabel); // one orange button at a time
 }
 
 // ── Game header ────────────────────────────────────────────────────────────────
@@ -227,72 +284,76 @@ export function setTimer(remainingMs, limitMs) {
   el.classList.toggle('urgent', secs <= 30);
 }
 
-export function setGameInfo({ seriesFormat, seriesRound, hardMode }) {
-  const lines = seriesFormat > 1
-    ? [`Game ${seriesRound}`, `Best of ${seriesFormat}${hardMode ? ', hard' : ''}`]
-    : ['Single game', hardMode ? 'Hard mode' : ''];
-  $('game-info').innerHTML = `<strong>${lines[0]}</strong> ${lines[1]}`;
+export function setGameInfo(title, detail) {
+  $('game-info').replaceChildren(el('strong', '', title), ` ${detail}`);
 }
 
-export function setSeriesPips({ seriesFormat, myScore, oppScore }) {
-  const needed = seriesFormat > 1 ? Math.ceil(seriesFormat / 2) : 0;
-  const draw = (el, score) => {
-    el.innerHTML = Array.from({ length: needed }, (_, i) => `<i class="${i < score ? 'won' : ''}"></i>`).join('');
+// Head to head only: one dot per win needed. rivalId null clears them.
+export function setSeriesPips(rounds, mine, rivalId, theirs) {
+  const needed = rivalId && rounds > 1 ? Math.ceil(rounds / 2) : 0;
+  const draw = (box, score) => {
+    box.replaceChildren(...Array.from({ length: needed }, (_, i) => el('i', i < score ? 'won' : '')));
     if (needed) {
-      el.setAttribute('role', 'img');
-      el.setAttribute('aria-label', `${score} of ${needed} wins`);
+      box.setAttribute('role', 'img');
+      box.setAttribute('aria-label', `${score} of ${needed} wins`);
     } else {
-      el.removeAttribute('role');
-      el.removeAttribute('aria-label');
+      box.removeAttribute('role');
+      box.removeAttribute('aria-label');
     }
   };
-  draw($('pips-self'), myScore);
-  draw($('pips-opp'), oppScore);
+  draw($('pips-self'), mine);
+  if (rivalId) draw(rivalEls.get(rivalId).tag, theirs);
 }
 
 // ── Results ────────────────────────────────────────────────────────────────────
 
-const inGuesses = n => `${n} ${n === 1 ? 'guess' : 'guesses'}`;
-
-export function renderResults({
-  outcome, secretWord, selfGuesses, opponentGuesses, timerExpired, gaveUp, selfId,
-  seriesFormat, myScore, oppScore, seriesIsOver,
-}) {
-  const headline = { win: 'You win', lose: 'They win', draw: "It's a draw" }[outcome];
-
-  let detail;
-  if (gaveUp)              detail = gaveUp === selfId ? 'You gave up.' : 'They gave up.';
-  else if (timerExpired)   detail = {
-    win:  'Time ran out, and you had more letters in place.',
-    lose: 'Time ran out, and they had more letters in place.',
-    draw: 'Time ran out with nothing between you.',
-  }[outcome];
-  else if (outcome === 'win')  detail = `You got it in ${inGuesses(selfGuesses)}.`;
-  else if (outcome === 'lose') detail = `They got it in ${inGuesses(opponentGuesses)}.`;
-  else                         detail = 'Neither of you solved it.';
-
-  if (seriesFormat > 1) {
-    if (!seriesIsOver)           detail += ` The series is ${myScore}–${oppScore}.`;
-    else if (myScore > oppScore) detail += ` You take the series ${myScore}–${oppScore}.`;
-    else                         detail += ` They take the series ${oppScore}–${myScore}.`;
-  }
-
+export function renderResults({ headline, detail, secretWord }) {
   $('result-headline').textContent = headline;
   $('result-detail').textContent = detail;
-
-  const wordEl = $('result-word');
-  wordEl.setAttribute('aria-label', secretWord);
-  wordEl.innerHTML = [...secretWord].map(l => `<div class="tile correct">${l}</div>`).join('');
-
-  setPlayAgain(seriesFormat > 1 && !seriesIsOver ? 'Next game' : 'Play again');
+  $('result-word').setAttribute('aria-label', secretWord);
+  $('result-word').replaceChildren(...[...secretWord].map(l => el('div', 'tile correct', l)));
   setGamePhase('over');
   $('result-headline').focus({ preventScroll: true });
 }
 
-export function setPlayAgain(label, busy = false) {
+// rows: [{ id, place, name, gained, total }]. Picking a row shows that player's guesses.
+export function renderStandings(rows, guessesOf, selectedId) {
+  const viewer = $('board-viewer');
+  const select = row => {
+    initBoard(viewer);
+    showLetters(viewer, guessesOf(row.id));
+    viewer.setAttribute('aria-label', `${row.name}: ${Object.values(guessesOf(row.id) ?? {}).map(g => g.word).join(', ') || 'no guesses'}`);
+    for (const btn of $('standings-list').querySelectorAll('button')) {
+      btn.setAttribute('aria-pressed', btn.dataset.id === row.id);
+    }
+  };
+  $('standings-list').replaceChildren(...rows.map(row => {
+    const btn = el('button');
+    btn.type = 'button';
+    btn.dataset.id = row.id;
+    btn.append(
+      el('span', 'place', row.place),
+      el('span', 'name', row.name),
+      el('span', 'gained', row.gained === null ? '' : `+${row.gained}`),
+      el('span', 'total', row.total),
+    );
+    btn.setAttribute('aria-label', `${row.name}, place ${row.place}, ${row.total} points. Show guesses`);
+    btn.addEventListener('click', () => select(row));
+    const li = el('li');
+    li.append(btn);
+    return li;
+  }));
+  select(rows.find(r => r.id === selectedId) ?? rows[0]);
+}
+
+// Either a button that deals the next round, or a note saying who we're waiting on.
+export function setNext({ label, note, busy = false }) {
   const btn = $('btn-play-again');
-  btn.textContent = label;
+  btn.hidden = !label;
+  btn.textContent = label ?? '';
   btn.disabled = busy;
+  $('next-note').hidden = !note;
+  $('next-note').textContent = note ?? '';
 }
 
 // ── Messages ───────────────────────────────────────────────────────────────────
@@ -314,12 +375,4 @@ export function announceGuess(who, row, result, word) {
   $('announcer').textContent = word
     ? `${who}, guess ${row + 1}: ${[...word].map((l, i) => `${l.toUpperCase()} ${HINT_TEXT[result[i]]}`).join(', ')}`
     : `${who}, guess ${row + 1}: ${result.filter(s => s === 'correct').length} correct, ${result.filter(s => s === 'present').length} in the word`;
-}
-
-export function setJoinError(msg) {
-  $('join-error').textContent = msg;
-}
-
-export function clearJoinError() {
-  setJoinError('');
 }

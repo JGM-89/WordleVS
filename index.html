@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>WordleVS — Play Wordle Against a Friend</title>
-  <meta name="description" content="Competitive two-player Wordle. Share an invite code and race to guess the word first." />
+  <title>WordleVS — Race your friends to the same word</title>
+  <meta name="description" content="Race your friends to the same Wordle. 2 to 6 players, no sign-up: share a link and play." />
   <meta name="theme-color" content="#1b4f9e" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231b4f9e'/%3E%3Cpath d='M16 0v32' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23ff8427'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -18,25 +18,32 @@
   <main id="screen-landing" class="screen active">
     <header class="masthead">
       <h1 class="wordmark">Wordle<span>VS</span></h1>
-      <p id="landing-tagline">You both get the same word. First to solve it wins.</p>
+      <p id="landing-tagline">Race up to five friends to the same word.</p>
     </header>
 
     <div class="table">
+      <div class="name-row">
+        <label for="input-name">Your name</label>
+        <input id="input-name" type="text" maxlength="12" autocomplete="nickname" autocorrect="off"
+               spellcheck="false" enterkeyhint="done" aria-describedby="name-error" />
+        <p id="name-error" class="error-msg" aria-live="polite"></p>
+      </div>
+
       <section class="half half-start" aria-labelledby="start-heading">
         <h2 id="start-heading">Start a game</h2>
 
         <fieldset class="setting setting-format">
-          <legend>Format</legend>
+          <legend>Rounds</legend>
           <div class="segmented">
-            <label><input type="radio" name="format" value="1" checked /><span>Single</span></label>
-            <label><input type="radio" name="format" value="3" /><span>Best of 3</span></label>
-            <label><input type="radio" name="format" value="5" /><span>Best of 5</span></label>
+            <label><input type="radio" name="format" value="1" checked /><span>1</span></label>
+            <label><input type="radio" name="format" value="3" /><span>3</span></label>
+            <label><input type="radio" name="format" value="5" /><span>5</span></label>
           </div>
         </fieldset>
 
         <div class="setting">
           <label for="input-time">Time limit
-            <small id="time-hint">Minutes per game</small>
+            <small id="time-hint">Minutes per round</small>
           </label>
           <div class="stepper">
             <button type="button" id="time-dec" aria-label="One minute less">−</button>
@@ -76,24 +83,29 @@
 
     <div class="lobby">
       <div class="rally" aria-hidden="true"><i></i></div>
-      <h2 id="lobby-status-text" aria-live="polite">Waiting for your opponent</h2>
+      <h2 id="lobby-heading" aria-live="polite">Setting up the game</h2>
 
-      <div id="lobby-host" class="lobby-host" hidden>
-        <p>Send them this code. The game starts as soon as they join.</p>
-        <div id="code-display" class="code-display" role="img" aria-label="Invite code"></div>
-        <div class="lobby-actions">
-          <button id="btn-share" class="btn btn-primary">Share invite link</button>
-          <button id="btn-copy" class="btn btn-line">Copy code</button>
+      <div id="lobby-room" class="lobby-room" hidden>
+        <ul id="lobby-players" class="lobby-players"></ul>
+        <button id="btn-start" class="btn btn-primary" hidden></button>
+
+        <div class="lobby-invite">
+          <p>Send this code to your friends</p>
+          <div id="code-display" class="code-display" role="img" aria-label="Invite code"></div>
+          <div class="lobby-actions">
+            <button id="btn-share" class="btn btn-line">Share link</button>
+            <button id="btn-copy" class="btn btn-line">Copy code</button>
+          </div>
         </div>
         <p id="lobby-settings" class="lobby-settings"></p>
       </div>
 
-      <button id="btn-cancel" class="btn-text">Cancel</button>
+      <button id="btn-cancel" class="btn-text">Leave</button>
     </div>
   </main>
 
   <!-- ── Game (play + results share this screen) ───────────────────────────── -->
-  <main id="screen-game" class="screen" data-phase="playing">
+  <main id="screen-game" class="screen" data-phase="playing" data-mode="duel">
     <header class="scorebar">
       <p id="game-info" class="game-info"></p>
       <div id="game-timer" class="game-timer" role="timer"></div>
@@ -108,10 +120,13 @@
           <div id="board-self" class="board"></div>
         </section>
         <div class="net" aria-hidden="true"></div>
-        <section class="side side-opp" aria-label="Opponent's board">
-          <h2>Them <span id="pips-opp" class="pips"></span></h2>
-          <div id="board-opponent" class="board"></div>
-        </section>
+        <div id="rivals" class="rivals"></div>
+      </div>
+
+      <!-- Three or more players: the table replaces the boards once a round is over -->
+      <div id="standings" class="standings">
+        <div id="board-viewer" class="board" role="img"></div>
+        <ol id="standings-list"></ol>
       </div>
     </div>
 
@@ -129,6 +144,7 @@
         </div>
         <div class="results-actions">
           <button id="btn-play-again" class="btn btn-primary">Play again</button>
+          <p id="next-note" class="next-note" hidden></p>
           <button id="btn-home" class="btn btn-line">Leave</button>
         </div>
       </section>
@@ -137,7 +153,7 @@
 
   <dialog id="dialog-give-up" class="dialog" aria-labelledby="give-up-heading">
     <h2 id="give-up-heading">Give up this game?</h2>
-    <p>Your opponent gets the win.</p>
+    <p id="give-up-note"></p>
     <form method="dialog" class="dialog-actions">
       <button value="stay" class="btn btn-primary" autofocus>Keep playing</button>
       <button value="give-up" class="btn btn-line">Give up</button>
